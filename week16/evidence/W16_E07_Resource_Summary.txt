@@ -1,0 +1,15 @@
+W16_E07 - VERIFIED CPU AND MEMORY RESULTS
+
+Actual backend PID: 18028
+CPU cores: 20
+Samples collected: 119
+
+Average CPU: 0%
+Peak CPU: 0%
+
+Average memory: 26.96 MB
+Peak memory: 27.13 MB
+
+Repeated workload: 300/300 successful
+Endpoint: GET /health
+Environment: Local HTTP
