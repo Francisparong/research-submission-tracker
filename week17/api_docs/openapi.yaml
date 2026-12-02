@@ -1,0 +1,483 @@
+openapi: 3.0.3
+info:
+  title: Research Submission Tracker API
+  version: 1.0.0
+  description: |
+    Week 17 documentation of the educational Research Submission Tracker backend.
+    The API runs locally with fictional records; it is not a production deployment.
+    Browser sessions are stored in backend memory and can become invalid after a restart.
+    POST requests require application/json with a JSON object (maximum body 8192 bytes).
+    Demo notification processing records outcomes locally; no external email/SMS is sent.
+servers:
+  - url: http://127.0.0.1:8091
+    description: Local development backend only
+security:
+  - bearerAuth: []
+tags:
+  - name: Diagnostics
+  - name: Authentication
+  - name: Submissions
+  - name: Administration
+  - name: Reporting
+  - name: Events
+paths:
+  /health:
+    get:
+      tags: [Diagnostics]
+      summary: Check backend availability
+      security: []
+      responses:
+        '200':
+          description: Backend health information
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, mode, transport]
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  mode:
+                    type: string
+                    example: week14-auth-demo
+                  transport:
+                    type: string
+                    enum: [http-local-only, https]
+                    example: http-local-only
+  /login:
+    post:
+      tags: [Authentication]
+      summary: Authenticate a student or staff demo account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                  enum: [student, staff]
+                password:
+                  type: string
+                  format: password
+                  maxLength: 128
+            example:
+              username: student
+              password: your-local-demo-password
+      responses:
+        '200':
+          description: Authentication successful
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, role, expires_in]
+                properties:
+                  token:
+                    type: string
+                    description: Bearer token valid for the configured session TTL
+                  role:
+                    type: string
+                    enum: [student, staff]
+                  expires_in:
+                    type: integer
+                    description: Session lifetime in seconds
+                    example: 900
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /logout:
+    post:
+      tags: [Authentication]
+      summary: Invalidate the current bearer token
+      requestBody:
+        required: true
+        description: POST handlers require an application/json object; use an empty object.
+        content:
+          application/json:
+            schema:
+              type: object
+            example: {}
+      responses:
+        '200':
+          description: Session successfully invalidated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /submissions:
+    get:
+      tags: [Submissions]
+      summary: Retrieve all submissions, newest first
+      description: Available to either authenticated demo role.
+      responses:
+        '200':
+          description: List of stored submissions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Submission'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Submissions]
+      summary: Create a research submission (student only)
+      description: Title and student name are trimmed and checked for length and control characters.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, student]
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 150
+                student:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+            example:
+              title: Week 17 UAT Research Submission
+              student: Demo Student A
+      responses:
+        '201':
+          description: New submission stored
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status, version]
+                properties:
+                  id:
+                    type: integer
+                  status:
+                    type: string
+                    example: submitted
+                  version:
+                    type: integer
+                    example: 1
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /summary:
+    get:
+      tags: [Reporting]
+      summary: Summarize submissions and manual-review events
+      description: Available to either authenticated demo role.
+      responses:
+        '200':
+          description: Counts by submission status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total, by_status, manual_review]
+                properties:
+                  total:
+                    type: integer
+                    example: 5
+                  by_status:
+                    type: array
+                    items:
+                      type: object
+                      required: [status, count]
+                      properties:
+                        status:
+                          type: string
+                          example: resubmitted
+                        count:
+                          type: integer
+                          example: 3
+                  manual_review:
+                    type: integer
+                    example: 1
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /events:
+    get:
+      tags: [Events]
+      summary: Retrieve up to 100 most recent event records
+      description: Available to either authenticated demo role. Events are returned newest first.
+      responses:
+        '200':
+          description: Recent event log entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Event'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /assign:
+    post:
+      tags: [Administration]
+      summary: Assign a reviewer and deadline (staff only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, reviewer, deadline]
+              properties:
+                id:
+                  type: integer
+                  minimum: 1
+                reviewer:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                deadline:
+                  type: string
+                  format: date
+            example:
+              id: 5
+              reviewer: Demo Reviewer
+              deadline: '2026-12-15'
+      responses:
+        '200':
+          description: Reviewer assignment recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status]
+                properties:
+                  id:
+                    type: integer
+                  status:
+                    type: string
+                    example: under_review
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /revision:
+    post:
+      tags: [Submissions]
+      summary: Increment submission version (student only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id:
+                  type: integer
+                  minimum: 1
+            example:
+              id: 5
+      responses:
+        '200':
+          description: Revision recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, version, status]
+                properties:
+                  id:
+                    type: integer
+                  version:
+                    type: integer
+                    example: 2
+                  status:
+                    type: string
+                    example: resubmitted
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /automation/run:
+    post:
+      tags: [Administration]
+      summary: Simulate deadline notification or overdue escalation (staff only)
+      description: |
+        `simulate` selects none, transient, or permanent failure conditions.
+        Transient failures can recover on the second attempt; permanent failure
+        yields a manual_review result after three attempts. Notification delivery
+        is simulated; no external email or SMS is sent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id:
+                  type: integer
+                  minimum: 1
+                simulate:
+                  type: string
+                  enum: [none, transient, permanent]
+                  default: none
+            example:
+              id: 5
+              simulate: none
+      responses:
+        '200':
+          description: Simulation completed (success or manual review)
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/AutomationSuccess'
+                  - $ref: '#/components/schemas/AutomationManualReview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque-token
+  responses:
+    BadRequest:
+      description: Invalid JSON payload, content type, request size, or field values
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing, invalid, expired, or revoked bearer token; or invalid credentials
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Authenticated role does not have permission for this action
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Forbidden for this role
+    NotFound:
+      description: Submission ID was not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+    Submission:
+      type: object
+      required: [id, title, student, status, version, created_at]
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        student:
+          type: string
+        status:
+          type: string
+          description: e.g. submitted, under_review, resubmitted
+        version:
+          type: integer
+        reviewer:
+          type: string
+          nullable: true
+        deadline:
+          type: string
+          format: date
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+    Event:
+      type: object
+      required: [id, event_type, attempt, status, created_at]
+      properties:
+        id:
+          type: integer
+        submission_id:
+          type: integer
+          nullable: true
+        event_type:
+          type: string
+        attempt:
+          type: integer
+        status:
+          type: string
+        detail:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+    AutomationSuccess:
+      type: object
+      required: [id, event, attempts, result, recovered]
+      properties:
+        id:
+          type: integer
+        event:
+          type: string
+          enum: [deadline_reminder, overdue_escalation]
+        attempts:
+          type: integer
+          minimum: 1
+          maximum: 3
+        result:
+          type: string
+          enum: [success]
+        recovered:
+          type: boolean
+    AutomationManualReview:
+      type: object
+      required: [id, result, attempts]
+      properties:
+        id:
+          type: integer
+        result:
+          type: string
+          enum: [manual_review]
+        attempts:
+          type: integer
+          example: 3
